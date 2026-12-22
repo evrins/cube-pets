@@ -109,6 +109,7 @@ scripts/                    构建与图标脚本
 
 ## 素材与许可
 
-- 模型与预览图：**Kenney — Cube Pets 3.0**（<https://kenney.nl>），许可 **CC0 1.0**，可个人/教育/商业使用；许可全文见 `Sources/PetCore/Resources/Kenney-License.txt` 与原始目录 `kenney_cube-pets_3.0/License.txt`。原始素材包未被修改。
+- 模型与预览图：**Kenney — Cube Pets 3.0**（<https://kenney.nl/assets/cube-pets>），许可 **CC0 1.0**，可个人/教育/商业使用；许可全文见 `Sources/PetCore/Resources/Kenney-License.txt` 与原始目录 `kenney_cube-pets_3.0/License.txt`。原始素材包未被修改。
+- 感谢原作者 **Kenney**（<https://kenney.nl>）免费分享这套 Cube Pets 素材，本项目仅在其基础上做了桌面化与动画实现。
 - 使用到的素材：`Models/OBJ format/` 下全部 45 个 `.obj`、`.mtl` 与 `Textures/colormap.png`，以及 `Previews/` 下 45 张预览图（已复制进 `Sources/PetCore/Resources/`，打包时随 App 一起分发）。
 - App 图标由本项目用 SceneKit 实时渲染 `animal-cat.obj` 生成。
