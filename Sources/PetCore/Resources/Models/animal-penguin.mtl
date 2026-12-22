@@ -1,0 +1,4 @@
+# Author: Kenney
+newmtl colormap
+Kd 1 1 1
+map_Kd Textures/colormap.png

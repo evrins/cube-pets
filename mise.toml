@@ -1,0 +1,11 @@
+[tasks.build]
+description = "编译并打包 dist/CubePets.app（release）"
+run = "./scripts/build_app.sh release"
+
+[tasks.run]
+description = "直接运行调试版本"
+run = "swift run"
+
+[tasks.test]
+description = "运行单元测试"
+run = "swift test"
