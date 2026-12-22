@@ -63,6 +63,9 @@ swift test
 # 生成 dist/CubePets.app（release、拷贝资源、ad-hoc 签名）
 ./scripts/build_app.sh release
 
+# 生成 dist/CubePets-<版本>.dmg 安装包（内部先执行 build_app.sh release）
+mise run dmg
+
 # 重新渲染应用图标（SceneKit 离屏渲染 -> AppIcon.icns）
 ./scripts/make_icon.sh
 ```

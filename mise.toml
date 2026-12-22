@@ -2,6 +2,10 @@
 description = "编译并打包 dist/CubePets.app（release）"
 run = "./scripts/build_app.sh release"
 
+[tasks.dmg]
+description = "生成 dist/CubePets-<版本>.dmg 安装文件（release）"
+run = "./scripts/make_dmg.sh"
+
 [tasks.run]
 description = "直接运行调试版本"
 run = "swift run"
