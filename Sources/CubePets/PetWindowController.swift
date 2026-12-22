@@ -96,6 +96,10 @@ final class PetWindowController: NSObject {
     private var clock: Double = 0
     private var lastSavedAt: CFTimeInterval = 0
     private var lookVector = CGVector.zero
+    /// Continuous window x. NSWindow floors frame origins to whole points, so
+    /// reading `window.frame.origin.x` back would drop sub-point steps and
+    /// stall movement in the positive direction.
+    private var continuousX: CGFloat = 0
 
     // Mouse interaction
     private var mouseDownPending = false
@@ -236,14 +240,19 @@ final class PetWindowController: NSObject {
         return NSPoint(x: x, y: floorY(for: screen))
     }
 
+    private func setWindowOrigin(x: CGFloat, y: CGFloat) {
+        continuousX = x
+        window.setFrameOrigin(NSPoint(x: x.rounded(), y: y))
+    }
+
     private func restorePosition() {
         if let origin = restoredOrigin() {
-            window.setFrameOrigin(origin)
+            setWindowOrigin(x: origin.x, y: origin.y)
         } else {
             let screen = preferredScreen()
             let vf = screen.visibleFrame
             let x = vf.maxX - window.frame.width - 64
-            window.setFrameOrigin(NSPoint(x: x, y: floorY(for: screen)))
+            setWindowOrigin(x: x, y: floorY(for: screen))
         }
     }
 
@@ -253,10 +262,10 @@ final class PetWindowController: NSObject {
         let x = vf.maxX - window.frame.width - 64
         let target = NSPoint(x: x, y: floorY(for: screen))
         if brain.activity.kind == .falling {
-            window.setFrameOrigin(NSPoint(x: target.x, y: window.frame.origin.y))
+            setWindowOrigin(x: target.x, y: window.frame.origin.y)
             return
         }
-        window.setFrameOrigin(target)
+        setWindowOrigin(x: target.x, y: target.y)
         verticalVelocity = 0
         saveState()
     }
@@ -272,7 +281,7 @@ final class PetWindowController: NSObject {
         if brain.activity.kind != .walking {
             origin.y = floorY(for: screen)
         }
-        window.setFrameOrigin(origin)
+        setWindowOrigin(x: origin.x, y: origin.y)
         if brain.activity.kind == .walking, origin.x >= maxX {
             brain.reverseWalking()
         }
@@ -344,7 +353,9 @@ final class PetWindowController: NSObject {
         let maxX = max(vf.minX + 4, vf.maxX - newFrameSize.width - 4)
         let x = min(max(centerX - newFrameSize.width / 2, vf.minX + 4), maxX)
         let y = floorY(for: screen)
-        window.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: newFrameSize), display: true)
+        let originX = x.rounded()
+        continuousX = originX
+        window.setFrame(NSRect(origin: NSPoint(x: originX, y: y), size: newFrameSize), display: true)
         contentView.frame = NSRect(origin: .zero, size: newFrameSize)
         scnView.frame = contentView.bounds
         defaults.set(newSize.rawValue, forKey: DefaultsKey.petSize)
@@ -443,20 +454,18 @@ final class PetWindowController: NSObject {
             guard !isDragging else { return }
             let screen = currentScreen()
             let vf = screen.visibleFrame
-            var origin = window.frame.origin
             let speed = 44 * size.scale
-            origin.x += CGFloat(direction) * speed * CGFloat(dt)
+            var x = continuousX + CGFloat(direction) * speed * CGFloat(dt)
             let minX = vf.minX + 4
             let maxX = max(minX, vf.maxX - window.frame.width - 4)
-            if origin.x <= minX {
-                origin.x = minX
+            if x <= minX {
+                x = minX
                 if direction < 0 { brain.reverseWalking() }
-            } else if origin.x >= maxX {
-                origin.x = maxX
+            } else if x >= maxX {
+                x = maxX
                 if direction > 0 { brain.reverseWalking() }
             }
-            origin.y = floorY(for: screen)
-            window.setFrameOrigin(origin)
+            setWindowOrigin(x: x, y: floorY(for: screen))
 
         case .falling:
             let screen = currentScreen()
@@ -472,17 +481,17 @@ final class PetWindowController: NSObject {
                 origin.y = floor
                 if verticalVelocity < -260 {
                     verticalVelocity = -verticalVelocity * 0.30
-                    window.setFrameOrigin(origin)
+                    setWindowOrigin(x: origin.x, y: origin.y)
                     effects.burst(.sparkles,
                                   at: CGPoint(x: contentView.bounds.midX, y: 16),
                                   size: CGSize(width: 70, height: 10))
                 } else {
                     verticalVelocity = 0
-                    window.setFrameOrigin(origin)
+                    setWindowOrigin(x: origin.x, y: origin.y)
                     handle(brain.land())
                 }
             } else {
-                window.setFrameOrigin(origin)
+                setWindowOrigin(x: origin.x, y: origin.y)
             }
 
         default:
@@ -586,7 +595,7 @@ final class PetWindowController: NSObject {
         let h = window.frame.height
         origin.x = min(max(origin.x, vf.minX - w * 0.35), vf.maxX - w * 0.65)
         origin.y = min(max(origin.y, vf.minY - h * 0.55), vf.maxY - h * 0.35)
-        window.setFrameOrigin(origin)
+        setWindowOrigin(x: origin.x, y: origin.y)
     }
 
     func handleMouseUp(_ event: NSEvent) {
