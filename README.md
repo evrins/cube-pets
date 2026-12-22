@@ -1,5 +1,7 @@
 # 方块宠物 · CubePets
 
+[English](README.en.md) | 简体中文
+
 一只住在 macOS 桌面上的 3D 方块宠物。使用 **Kenney Cube Pets 3.0** 的全部 45 个模型，原生 AppKit + SceneKit 渲染，透明无边框悬浮窗，不占 Dock，只在菜单栏留一个小图标。
 
 ![方块宠物：宠物选择器、桌面宠物与菜单栏菜单](docs/hero.png)
