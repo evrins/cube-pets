@@ -8,11 +8,16 @@
 
 ## 快速开始
 
+从 [Releases](https://github.com/evrins/cube-pets/releases/latest) 下载最新版安装包（当前为 v1.0.0）：
+
 ```bash
-open dist/CubePets.app
+curl -L -O https://github.com/evrins/cube-pets/releases/download/v1.0.0/CubePets-1.0.0.dmg
+open CubePets-1.0.0.dmg
 ```
 
-已构建好的 App 在 `dist/CubePets.app`（macOS 14+，ad-hoc 签名，Apple Silicon）。首次启动会出现在鼠标所在屏幕的右下角，菜单栏会出现一个方块小脸图标。
+打开 DMG 后把 `CubePets.app` 拖进「应用程序」。
+
+要求 macOS 14+、Apple Silicon。App 为 ad-hoc 签名，首次启动若被 Gatekeeper 拦截，请右键 `CubePets.app` 选择「打开」，或在「系统设置 → 隐私与安全性」里点「仍要打开」。首次启动会出现在鼠标所在屏幕的右下角，菜单栏会出现一个方块小脸图标。
 
 也可以直接从源码运行：
 

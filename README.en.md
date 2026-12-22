@@ -8,11 +8,16 @@ A 3D blocky pet that lives on your macOS desktop. Uses all 45 models from **Kenn
 
 ## Quick Start
 
+Download the latest installer from [Releases](https://github.com/evrins/cube-pets/releases/latest) (currently v1.0.0):
+
 ```bash
-open dist/CubePets.app
+curl -L -O https://github.com/evrins/cube-pets/releases/download/v1.0.0/CubePets-1.0.0.dmg
+open CubePets-1.0.0.dmg
 ```
 
-A prebuilt app is included at `dist/CubePets.app` (macOS 14+, ad-hoc signed, Apple Silicon). On first launch it appears in the bottom-right corner of the screen under the mouse, and a little blocky face icon shows up in the menu bar.
+Open the DMG and drag `CubePets.app` into Applications.
+
+Requires macOS 14+ on Apple Silicon. The app is ad-hoc signed; if Gatekeeper blocks the first launch, right-click `CubePets.app` and choose Open, or click "Open Anyway" in System Settings → Privacy & Security. On first launch it appears in the bottom-right corner of the screen under the mouse, and a little blocky face icon shows up in the menu bar.
 
 Or run directly from source:
 
