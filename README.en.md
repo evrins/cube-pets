@@ -31,13 +31,13 @@ swift run
 | --- | --- |
 | Click the pet | Pet it: happy hop, floating hearts, a line of dialogue, mood +9 |
 | Double-click the pet | Play with it: bouncing ball, the pet hops along, stars, mood +14, energy −7 |
-| Drag the pet | Pick it up (legs dangle), release to drop it to the bottom of the current screen with a bounce |
+| Drag the pet | Pick it up (legs dangle), drag it to any screen, release to drop it to the bottom of that screen with a bounce |
 | Right-click the pet | Opens the same menu as the menu bar icon |
 | Menu bar icon | Status panel, pet, feed, play, put to sleep / wake up, change pet, back to bottom of screen, size (small/medium/large), always on top, hide/show, quit |
 
 The pet also lives its own life:
 
-- **Idle / wander / nap**: when idle it randomly strolls left and right along the bottom of the screen, looks around, follows the mouse with its eyes, blinks now and then, and occasionally says something.
+- **Idle / wander / nap**: when idle it randomly strolls left and right along the bottom of the screen, looks around, follows the mouse with its eyes, blinks now and then, and occasionally says something. It also wanders across adjacent screens on its own (walking off a lower screen drops it down; walking back steps it up).
 - **Feeding**: a little red bowl of blocky kibble appears, the pet lowers its head and chews, fullness +32.
 - **Energy & sleep**: when energy runs low it falls asleep on its own with `Zzz`, and wakes up fully rested; you can also put it to sleep or wake it up manually.
 - **Stats change over time**: mood, fullness, and energy drift slowly and are shown as three bars in the menu panel; while the app is closed the pet rests but gets a little hungry.
@@ -64,7 +64,7 @@ Requirements: macOS 14+, Xcode 15+ (Swift 5.10+). No third-party dependencies.
 # Debug run
 swift run
 
-# Run the 16 behavior/resource/localization unit tests
+# Run the 21 behavior/resource/localization unit tests
 swift test
 
 # Build dist/CubePets.app (release, copy resources, ad-hoc sign)
@@ -94,6 +94,7 @@ Sources/
   PetCore/                 Pure logic, unit-testable
     PetCatalog.swift       45 pets: Chinese name, English name, pinyin, and asset lookup
     PetBrain.swift         Behavior state machine (idle/wander/sleep/happy/eating/playing/dragging/falling) + stat decay
+    ScreenLayout.swift     Multi-display geometry: screen chains, walking limits, cross-screen landing
     Localization.swift     Chinese/English string tables, language preference, system language resolution
     Resources/             45 OBJ + MTL, shared texture, 45 preview images, Kenney license
   CubePets/                Desktop app
@@ -104,7 +105,7 @@ Sources/
     UI/StatusMenuController.swift Menu bar icon, status panel, and menu
     UI/PetPickerView.swift      SwiftUI pet picker (candy-colored block cards tinted from preview images)
     main.swift / AppDelegate.swift Entry point, offscreen rendering, app lifecycle
-Tests/PetCoreTests/         16 XCTest cases
+Tests/PetCoreTests/         21 XCTest cases
 Resources/Info.plist        LSUIElement (no Dock icon), app icon config
 scripts/                    Build and icon scripts
 ```

@@ -76,6 +76,9 @@ final class PetWindowController: NSObject {
     static let baseSize = CGSize(width: 300, height: 330)
     /// Distance from the bottom of the window to the pet's feet, at medium size.
     static let footInset: CGFloat = 22.5
+    /// Walking onto a screen whose floor is lower by more than this becomes a
+    /// fall instead of a small step down.
+    static let dropThreshold: CGFloat = 24
 
     private let defaults = UserDefaults.standard
     let brain: PetBrain
@@ -107,6 +110,7 @@ final class PetWindowController: NSObject {
     private var dragStartMouse = NSPoint.zero
     private var windowOriginAtDragStart = NSPoint.zero
     private var verticalVelocity: CGFloat = 0
+    private var fallHorizontalVelocity: CGFloat = 0
 
     /// Set by StatusMenuController so right-clicking the pet shows the same menu.
     var contextMenuBuilder: (() -> NSMenu)?
@@ -207,37 +211,42 @@ final class PetWindowController: NSObject {
 
     // MARK: - Position & screens
 
-    private func screenContaining(_ point: NSPoint) -> NSScreen? {
-        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
+    private var currentLayout: ScreenLayout {
+        ScreenLayout(screens: NSScreen.screens.map(\.visibleFrame))
     }
 
-    private func currentScreen() -> NSScreen {
-        let center = NSPoint(x: window.frame.midX, y: window.frame.midY)
-        return screenContaining(center) ?? NSScreen.main ?? NSScreen.screens[0]
+    private func petFeetY() -> CGFloat {
+        window.frame.origin.y + Self.footInset * size.scale
     }
 
-    private func floorY(for screen: NSScreen) -> CGFloat {
-        screen.visibleFrame.minY - Self.footInset * size.scale
+    private func originY(forFloor floor: CGFloat) -> CGFloat {
+        floor - Self.footInset * size.scale
     }
 
-    /// Screen under the pointer, so the first launch lands where the user is looking.
-    private func preferredScreen() -> NSScreen {
-        screenContaining(NSEvent.mouseLocation) ?? NSScreen.screens.first ?? NSScreen.main ?? NSScreen.screens[0]
+    private func screenIndexForPet(in layout: ScreenLayout) -> Int {
+        let center = CGPoint(x: continuousX + window.frame.width / 2, y: petFeetY())
+        return layout.screenIndex(forCenterX: center.x, feetY: center.y)
+            ?? layout.nearestScreenIndex(to: center)
+            ?? 0
     }
 
     private func restoredOrigin() -> NSPoint? {
         guard defaults.object(forKey: DefaultsKey.windowX) != nil else { return nil }
-        let savedX = defaults.double(forKey: DefaultsKey.windowX)
+        let layout = currentLayout
+        guard !layout.isEmpty else { return nil }
+        let savedX = CGFloat(defaults.double(forKey: DefaultsKey.windowX))
         let savedY = defaults.object(forKey: DefaultsKey.windowY) != nil
-            ? defaults.double(forKey: DefaultsKey.windowY)
-            : Double((NSScreen.screens.first ?? NSScreen.main)?.visibleFrame.minY ?? 0)
+            ? CGFloat(defaults.double(forKey: DefaultsKey.windowY))
+            : originY(forFloor: layout.screens[0].minY)
         let w = window.frame.width
-        let h = window.frame.height
-        let probe = NSPoint(x: CGFloat(savedX) + w / 2, y: CGFloat(savedY) + h / 2)
-        guard let screen = screenContaining(probe) else { return nil }
-        let vf = screen.visibleFrame
-        let x = min(max(CGFloat(savedX), vf.minX + 4), vf.maxX - w - 4)
-        return NSPoint(x: x, y: floorY(for: screen))
+        let probe = CGPoint(x: savedX + w / 2, y: savedY + window.frame.height / 2)
+        let index = layout.screenIndex(containing: probe)
+            ?? layout.nearestScreenIndex(to: probe) ?? 0
+        let chain = layout.horizontalChainBounds(containing: index)
+        let minCenter = chain.minX + w / 2 + 4
+        let maxCenter = max(minCenter, chain.maxX - w / 2 - 4)
+        let center = min(max(savedX + w / 2, minCenter), maxCenter)
+        return NSPoint(x: center - w / 2, y: originY(forFloor: layout.screens[index].minY))
     }
 
     private func setWindowOrigin(x: CGFloat, y: CGFloat) {
@@ -249,40 +258,47 @@ final class PetWindowController: NSObject {
         if let origin = restoredOrigin() {
             setWindowOrigin(x: origin.x, y: origin.y)
         } else {
-            let screen = preferredScreen()
-            let vf = screen.visibleFrame
-            let x = vf.maxX - window.frame.width - 64
-            setWindowOrigin(x: x, y: floorY(for: screen))
+            let layout = currentLayout
+            let mouse = NSEvent.mouseLocation
+            let index = layout.screenIndex(containing: mouse)
+                ?? layout.nearestScreenIndex(to: mouse) ?? 0
+            let vf = layout.screens[index]
+            let x = max(vf.minX + 4, vf.maxX - window.frame.width - 64)
+            setWindowOrigin(x: x, y: originY(forFloor: vf.minY))
         }
     }
 
     func resetPosition() {
-        let screen = currentScreen()
-        let vf = screen.visibleFrame
-        let x = vf.maxX - window.frame.width - 64
-        let target = NSPoint(x: x, y: floorY(for: screen))
+        let layout = currentLayout
+        guard !layout.isEmpty else { return }
+        let vf = layout.screens[screenIndexForPet(in: layout)]
+        let x = max(vf.minX + 4, vf.maxX - window.frame.width - 64)
+        let target = NSPoint(x: x, y: originY(forFloor: vf.minY))
         if brain.activity.kind == .falling {
             setWindowOrigin(x: target.x, y: window.frame.origin.y)
             return
         }
         setWindowOrigin(x: target.x, y: target.y)
         verticalVelocity = 0
+        fallHorizontalVelocity = 0
         saveState()
     }
 
     @objc private func handleScreenChange() {
         guard !isDragging, brain.activity.kind != .falling, brain.activity.kind != .dragged else { return }
-        let screen = currentScreen()
-        let vf = screen.visibleFrame
-        var origin = window.frame.origin
+        let layout = currentLayout
+        guard !layout.isEmpty else { return }
         let w = window.frame.width
-        let maxX = max(vf.minX + 4, vf.maxX - w - 4)
-        origin.x = min(max(origin.x, vf.minX + 4), maxX)
-        if brain.activity.kind != .walking {
-            origin.y = floorY(for: screen)
-        }
-        setWindowOrigin(x: origin.x, y: origin.y)
-        if brain.activity.kind == .walking, origin.x >= maxX {
+        let centerX = continuousX + w / 2
+        let feetY = petFeetY()
+        let index = layout.screenIndex(forCenterX: centerX, feetY: feetY)
+            ?? layout.nearestScreenIndex(to: CGPoint(x: centerX, y: feetY)) ?? 0
+        let chain = layout.horizontalChainBounds(containing: index)
+        let minCenter = chain.minX + w / 2 + 4
+        let maxCenter = max(minCenter, chain.maxX - w / 2 - 4)
+        let clamped = min(max(centerX, minCenter), maxCenter)
+        setWindowOrigin(x: clamped - w / 2, y: originY(forFloor: layout.screens[index].minY))
+        if brain.activity.kind == .walking, clamped != centerX {
             brain.reverseWalking()
         }
     }
@@ -344,18 +360,20 @@ final class PetWindowController: NSObject {
 
     func setSize(_ newSize: PetSize) {
         guard newSize != size else { return }
-        let screen = currentScreen()
-        let centerX = window.frame.midX
+        let layout = currentLayout
+        let index = screenIndexForPet(in: layout)
+        let centerX = continuousX + window.frame.width / 2
         size = newSize
         let newFrameSize = CGSize(width: Self.baseSize.width * newSize.scale,
                                   height: Self.baseSize.height * newSize.scale)
-        let vf = screen.visibleFrame
-        let maxX = max(vf.minX + 4, vf.maxX - newFrameSize.width - 4)
-        let x = min(max(centerX - newFrameSize.width / 2, vf.minX + 4), maxX)
-        let y = floorY(for: screen)
-        let originX = x.rounded()
-        continuousX = originX
-        window.setFrame(NSRect(origin: NSPoint(x: originX, y: y), size: newFrameSize), display: true)
+        let chain = layout.horizontalChainBounds(containing: index)
+        let minCenter = chain.minX + newFrameSize.width / 2 + 4
+        let maxCenter = max(minCenter, chain.maxX - newFrameSize.width / 2 - 4)
+        let center = min(max(centerX, minCenter), maxCenter)
+        let x = center - newFrameSize.width / 2
+        let y = originY(forFloor: layout.screens[index].minY)
+        continuousX = x
+        window.setFrame(NSRect(origin: NSPoint(x: x.rounded(), y: y), size: newFrameSize), display: true)
         contentView.frame = NSRect(origin: .zero, size: newFrameSize)
         scnView.frame = contentView.bounds
         defaults.set(newSize.rawValue, forKey: DefaultsKey.petSize)
@@ -452,33 +470,56 @@ final class PetWindowController: NSObject {
         switch brain.activity {
         case .walking(let direction):
             guard !isDragging else { return }
-            let screen = currentScreen()
-            let vf = screen.visibleFrame
+            let layout = currentLayout
+            guard !layout.isEmpty else { return }
+            let w = window.frame.width
+            let halfWidth = w / 2
             let speed = 44 * size.scale
-            var x = continuousX + CGFloat(direction) * speed * CGFloat(dt)
-            let minX = vf.minX + 4
-            let maxX = max(minX, vf.maxX - window.frame.width - 4)
-            if x <= minX {
-                x = minX
-                if direction < 0 { brain.reverseWalking() }
-            } else if x >= maxX {
-                x = maxX
-                if direction > 0 { brain.reverseWalking() }
+            let index = screenIndexForPet(in: layout)
+            let oldFeetY = petFeetY()
+            let limit = layout.walkingLimit(from: index, direction: direction,
+                                            halfWidth: halfWidth, margin: 4)
+            var centerX = continuousX + halfWidth + CGFloat(direction) * speed * CGFloat(dt)
+            if direction > 0 ? centerX >= limit : centerX <= limit {
+                centerX = limit
+                setWindowOrigin(x: centerX - halfWidth,
+                                y: originY(forFloor: layout.screens[index].minY))
+                brain.reverseWalking()
+                return
             }
-            setWindowOrigin(x: x, y: floorY(for: screen))
+            let newIndex = layout.screenIndex(forCenterX: centerX, feetY: oldFeetY) ?? index
+            let newFloor = layout.screens[newIndex].minY
+            if newIndex != index, newFloor < layout.screens[index].minY - Self.dropThreshold {
+                // Walked off a ledge: keep momentum and drop onto the lower screen.
+                setWindowOrigin(x: centerX - halfWidth, y: window.frame.origin.y)
+                fallHorizontalVelocity = CGFloat(direction) * speed
+                handle(brain.beginFall())
+                return
+            }
+            setWindowOrigin(x: centerX - halfWidth, y: originY(forFloor: newFloor))
 
         case .falling:
-            let screen = currentScreen()
-            let vf = screen.visibleFrame
+            let layout = currentLayout
+            guard !layout.isEmpty else { return }
+            let halfWidth = window.frame.width / 2
+            let feetInset = Self.footInset * size.scale
             var origin = window.frame.origin
-            let minX = vf.minX + 4
-            let maxX = max(minX, vf.maxX - window.frame.width - 4)
-            origin.x = min(max(origin.x, minX), maxX)
+            var centerX = continuousX + halfWidth + fallHorizontalVelocity * CGFloat(dt)
+            let feetY = origin.y + feetInset
+            var floor: CGFloat?
+            if let landing = layout.landing(forCenterX: centerX, feetY: feetY) {
+                floor = landing.floorY
+                let chain = layout.horizontalChainBounds(containing: landing.index)
+                let minCenter = chain.minX + halfWidth + 4
+                let maxCenter = max(minCenter, chain.maxX - halfWidth - 4)
+                centerX = min(max(centerX, minCenter), maxCenter)
+            }
+            origin.x = centerX - halfWidth
             verticalVelocity -= 2300 * CGFloat(dt)
             origin.y += verticalVelocity * CGFloat(dt)
-            let floor = floorY(for: screen)
-            if origin.y <= floor {
-                origin.y = floor
+            let floorY = (floor ?? feetY) - feetInset
+            if origin.y <= floorY {
+                origin.y = floorY
                 if verticalVelocity < -260 {
                     verticalVelocity = -verticalVelocity * 0.30
                     setWindowOrigin(x: origin.x, y: origin.y)
@@ -487,6 +528,7 @@ final class PetWindowController: NSObject {
                                   size: CGSize(width: 70, height: 10))
                 } else {
                     verticalVelocity = 0
+                    fallHorizontalVelocity = 0
                     setWindowOrigin(x: origin.x, y: origin.y)
                     handle(brain.land())
                 }
@@ -581,6 +623,7 @@ final class PetWindowController: NSObject {
         if !isDragging, hypot(dx, dy) > 3.5 {
             isDragging = true
             verticalVelocity = 0
+            fallHorizontalVelocity = 0
             handle(brain.beginDrag())
             if bubble.isHidden, brain.activityTime < 0.05 {
                 say(L10n.string(.speechPutDown))
@@ -588,13 +631,13 @@ final class PetWindowController: NSObject {
         }
         guard isDragging else { return }
 
+        let layout = currentLayout
+        guard let bounds = layout.unionFrame else { return }
         var origin = NSPoint(x: windowOriginAtDragStart.x + dx, y: windowOriginAtDragStart.y + dy)
-        let screen = screenContaining(mouse) ?? currentScreen()
-        let vf = screen.visibleFrame
         let w = window.frame.width
         let h = window.frame.height
-        origin.x = min(max(origin.x, vf.minX - w * 0.35), vf.maxX - w * 0.65)
-        origin.y = min(max(origin.y, vf.minY - h * 0.55), vf.maxY - h * 0.35)
+        origin.x = min(max(origin.x, bounds.minX - w * 0.35), bounds.maxX - w * 0.65)
+        origin.y = min(max(origin.y, bounds.minY - h * 0.55), bounds.maxY - h * 0.35)
         setWindowOrigin(x: origin.x, y: origin.y)
     }
 

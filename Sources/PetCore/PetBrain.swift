@@ -310,6 +310,14 @@ public final class PetBrain {
         return events
     }
 
+    /// Walks off a ledge onto a lower screen; the window controller owns the
+    /// drop physics and calls `land()` on touchdown.
+    @discardableResult
+    public func beginFall() -> [PetEvent] {
+        guard activity.kind == .walking else { return [] }
+        return transition(to: .falling)
+    }
+
     public func reverseWalking() {
         guard case .walking(let direction) = activity else { return }
         activity = .walking(direction: -direction)

@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 @testable import PetCore
 
@@ -170,5 +171,79 @@ final class PetCoreTests: XCTestCase {
         XCTAssertTrue((0...100).contains(brain.stats.mood))
         XCTAssertTrue((0...100).contains(brain.stats.fullness))
         XCTAssertTrue((0...100).contains(brain.stats.energy))
+    }
+
+    func testWalkingOffLedgeFallsAndLands() {
+        let brain = makeBrain(stats: PetStats(mood: 80, fullness: 80, energy: 80), roll: { 0.1 })
+        _ = brain.update(dt: 3.0)
+        guard case .walking = brain.activity else {
+            return XCTFail("Expected walking, got \(brain.activity)")
+        }
+        let events = brain.beginFall()
+        XCTAssertEqual(brain.activity.kind, .falling)
+        XCTAssertTrue(events.contains(.entered(.falling)))
+        _ = brain.land()
+        XCTAssertEqual(brain.activity.kind, .idle)
+    }
+
+    func testScreenLayoutWalksAcrossAdjacentScreens() {
+        let left = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let right = CGRect(x: 1920, y: 0, width: 2560, height: 1440)
+        let layout = ScreenLayout(screens: [left, right])
+        let halfWidth: CGFloat = 150
+        let margin: CGFloat = 4
+
+        XCTAssertEqual(layout.neighborIndex(of: 0, direction: 1), 1)
+        XCTAssertEqual(layout.neighborIndex(of: 1, direction: -1), 0)
+        XCTAssertNil(layout.neighborIndex(of: 0, direction: -1))
+        XCTAssertEqual(layout.walkingLimit(from: 0, direction: 1, halfWidth: halfWidth, margin: margin),
+                       right.maxX - halfWidth - margin)
+        XCTAssertEqual(layout.walkingLimit(from: 1, direction: -1, halfWidth: halfWidth, margin: margin),
+                       left.minX + halfWidth + margin)
+        XCTAssertEqual(layout.horizontalChainBounds(containing: 0).minX, left.minX)
+        XCTAssertEqual(layout.horizontalChainBounds(containing: 0).maxX, right.maxX)
+    }
+
+    func testScreenLayoutSeamBelongsToRightScreen() {
+        let layout = ScreenLayout(screens: [
+            CGRect(x: 0, y: 0, width: 1920, height: 1080),
+            CGRect(x: 1920, y: 0, width: 1920, height: 1080),
+        ])
+        XCTAssertEqual(layout.screenIndex(forCenterX: 1919.9, feetY: 0), 0)
+        XCTAssertEqual(layout.screenIndex(forCenterX: 1920, feetY: 0), 1)
+    }
+
+    func testScreenLayoutLandingPicksScreenUnderPet() {
+        let high = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let low = CGRect(x: 1920, y: -400, width: 1920, height: 1080)
+        let layout = ScreenLayout(screens: [high, low])
+
+        let onHigh = layout.landing(forCenterX: 1000, feetY: 0)
+        XCTAssertEqual(onHigh?.index, 0)
+        XCTAssertEqual(onHigh?.floorY, 0)
+        let onLow = layout.landing(forCenterX: 2000, feetY: 0)
+        XCTAssertEqual(onLow?.index, 1)
+        XCTAssertEqual(onLow?.floorY, -400)
+        // Feet already below every floor: land on the lowest screen.
+        let below = layout.landing(forCenterX: 2000, feetY: -600)
+        XCTAssertEqual(below?.index, 1)
+        XCTAssertEqual(below?.floorY, -400)
+    }
+
+    func testScreenLayoutSeparatesGapsAndVerticalStacks() {
+        let base = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let gap = CGRect(x: 1100, y: 0, width: 1000, height: 800)
+        let above = CGRect(x: 0, y: 800, width: 1000, height: 800)
+
+        let gapped = ScreenLayout(screens: [base, gap])
+        XCTAssertNil(gapped.neighborIndex(of: 0, direction: 1))
+        XCTAssertEqual(gapped.walkingLimit(from: 0, direction: 1, halfWidth: 50, margin: 4), 946)
+        XCTAssertEqual(gapped.horizontalChainBounds(containing: 0).maxX, base.maxX)
+
+        let stacked = ScreenLayout(screens: [base, above])
+        XCTAssertNil(stacked.neighborIndex(of: 0, direction: 1))
+        XCTAssertEqual(stacked.screenIndex(forCenterX: 500, feetY: 0), 0)
+        XCTAssertEqual(stacked.screenIndex(forCenterX: 500, feetY: 800), 1)
+        XCTAssertEqual(stacked.unionFrame, base.union(above))
     }
 }
