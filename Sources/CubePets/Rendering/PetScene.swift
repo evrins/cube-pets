@@ -18,6 +18,20 @@ final class PetScene {
     private var basePositions: [String: SCNVector3] = [:]
     private var topProbes: [SCNVector3] = []
     private var loadedPetID: String?
+    private var eyesOpen = true
+    private var modelCache: [String: CachedModel] = [:]
+
+    private struct CachedModel {
+        struct Part {
+            let name: String
+            let geometry: SCNGeometry
+            let center: SIMD3<Float>
+        }
+        let parts: [Part]
+        let scale: CGFloat
+        let rootPosition: SCNVector3
+        let topProbes: [SCNVector3]
+    }
 
     // Look state
     private var smoothedLook = CGVector.zero
@@ -238,51 +252,69 @@ final class PetScene {
     func loadPet(_ pet: PetInfo) {
         loadedPetID = pet.id
         modelRoot.childNodes.forEach { $0.removeFromParentNode() }
-        groupNodes.removeAll()
-        basePositions.removeAll()
-        topProbes.removeAll()
+        groupNodes.removeAll(keepingCapacity: true)
+        basePositions.removeAll(keepingCapacity: true)
+        eyesOpen = false
 
-        guard let url = PetCatalog.modelURL(for: pet),
-              let parsed = try? OBJLoader.load(url: url) else {
-            return
+        let template: CachedModel
+        if let cached = modelCache[pet.id] {
+            template = cached
+        } else {
+            guard let url = PetCatalog.modelURL(for: pet),
+                  let parsed = try? OBJLoader.load(url: url) else {
+                return
+            }
+
+            let material = PetGeometryBuilder.textureMaterial
+            var parts: [CachedModel.Part] = []
+            parts.reserveCapacity(parsed.groups.count)
+            for group in parsed.groups {
+                guard let geometry = PetGeometryBuilder.makeGeometry(for: group, material: material) else { continue }
+                parts.append(CachedModel.Part(name: group.name, geometry: geometry, center: group.center))
+            }
+
+            let height = max(CGFloat(parsed.height), 0.1)
+            let width = max(CGFloat(parsed.width), 0.1)
+            let scale = min(1.82 / height, 2.20 / width)
+            let rootPosition = SCNVector3(
+                x: -CGFloat(parsed.centerX) * scale,
+                y: -CGFloat(parsed.minBounds.y) * scale,
+                z: -CGFloat(parsed.centerZ) * scale
+            )
+            modelRoot.scale = SCNVector3(x: scale, y: scale, z: scale)
+            modelRoot.position = rootPosition
+
+            // Cache the highest vertices of every part in petPivot space. Their
+            // projections give the pet's real screen-space top (tail tip, horn,
+            // head, or wings), so the speech bubble can hug the pet instead of
+            // floating at the top of the window.
+            var probes: [SCNVector3] = []
+            for group in parsed.groups {
+                let topVertices = group.positions
+                    .sorted { ($0.y + group.center.y) > ($1.y + group.center.y) }
+                    .prefix(10)
+                for local in topVertices {
+                    let vertex = group.center + local
+                    let inModel = SCNVector3(x: CGFloat(vertex.x), y: CGFloat(vertex.y), z: CGFloat(vertex.z))
+                    probes.append(modelRoot.convertPosition(inModel, to: petPivot))
+                }
+            }
+            template = CachedModel(parts: parts, scale: scale, rootPosition: rootPosition, topProbes: probes)
+            modelCache[pet.id] = template
         }
 
-        let material = PetGeometryBuilder.makeTextureMaterial()
-        for group in parsed.groups {
-            guard let geometry = PetGeometryBuilder.makeGeometry(for: group, material: material) else { continue }
-            let node = SCNNode(geometry: geometry)
-            node.name = group.name
-            node.position = SCNVector3(x: CGFloat(group.center.x), y: CGFloat(group.center.y), z: CGFloat(group.center.z))
+        for part in template.parts {
+            let node = SCNNode(geometry: part.geometry)
+            node.name = part.name
+            node.position = SCNVector3(x: CGFloat(part.center.x), y: CGFloat(part.center.y), z: CGFloat(part.center.z))
             node.castsShadow = false
             modelRoot.addChildNode(node)
-            groupNodes[group.name] = node
-            basePositions[group.name] = node.position
+            groupNodes[part.name] = node
+            basePositions[part.name] = node.position
         }
-
-        let height = max(CGFloat(parsed.height), 0.1)
-        let width = max(CGFloat(parsed.width), 0.1)
-        let scale = min(1.82 / height, 2.20 / width)
-        modelRoot.scale = SCNVector3(x: scale, y: scale, z: scale)
-        modelRoot.position = SCNVector3(
-            x: -CGFloat(parsed.centerX) * scale,
-            y: -CGFloat(parsed.minBounds.y) * scale,
-            z: -CGFloat(parsed.centerZ) * scale
-        )
-
-        // Cache the highest vertices of every part in petPivot space. Their
-        // projections give the pet's real screen-space top (tail tip, horn,
-        // head, or wings), so the speech bubble can hug the pet instead of
-        // floating at the top of the window.
-        for group in parsed.groups {
-            let topVertices = group.positions
-                .sorted { ($0.y + group.center.y) > ($1.y + group.center.y) }
-                .prefix(10)
-            for local in topVertices {
-                let vertex = group.center + local
-                let inModel = SCNVector3(x: CGFloat(vertex.x), y: CGFloat(vertex.y), z: CGFloat(vertex.z))
-                topProbes.append(modelRoot.convertPosition(inModel, to: petPivot))
-            }
-        }
+        modelRoot.scale = SCNVector3(x: template.scale, y: template.scale, z: template.scale)
+        modelRoot.position = template.rootPosition
+        topProbes = template.topProbes
 
         setEyesOpen(true)
         nextBlinkAt = 2.4
@@ -297,6 +329,8 @@ final class PetScene {
     }
 
     private func setEyesOpen(_ open: Bool) {
+        guard open != eyesOpen else { return }
+        eyesOpen = open
         groupNodes["eyes"]?.isHidden = !open
         groupNodes["pupil-left"]?.isHidden = !open
         groupNodes["pupil-right"]?.isHidden = !open
@@ -328,14 +362,8 @@ final class PetScene {
             smoothedLook = look
         }
 
-        // Reset animated parts to their rest pose.
-        for (name, node) in groupNodes {
-            if let base = basePositions[name] {
-                node.position = base
-            }
-            node.eulerAngles = SCNVector3Zero
-            node.scale = SCNVector3(x: 1, y: 1, z: 1)
-        }
+        // Every animated part sets its own transform below, so no full reset
+        // pass is needed each frame.
 
         let t = activityTime
         let clock = time

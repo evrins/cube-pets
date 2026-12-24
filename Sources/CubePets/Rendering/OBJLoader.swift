@@ -28,14 +28,33 @@ struct OBJPet {
 }
 
 enum OBJLoader {
-    private struct GroupBuilder {
+    private final class GroupBuilder {
         var positions: [SIMD3<Float>] = []
         var normals: [SIMD3<Float>] = []
         var uvs: [SIMD2<Float>] = []
         var indices: [UInt32] = []
     }
 
+    private static let cacheLock = NSLock()
+    private static var cache: [String: OBJPet] = [:]
+
     static func load(url: URL) throws -> OBJPet {
+        let key = url.path
+        cacheLock.lock()
+        if let cached = cache[key] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let pet = try parse(url: url)
+        cacheLock.lock()
+        cache[key] = pet
+        cacheLock.unlock()
+        return pet
+    }
+
+    private static func parse(url: URL) throws -> OBJPet {
         let text = try String(contentsOf: url, encoding: .utf8)
         var sourcePositions: [SIMD3<Float>] = []
         var sourceUVs: [SIMD2<Float>] = []
@@ -43,65 +62,74 @@ enum OBJLoader {
         var builders: [String: GroupBuilder] = [:]
         var order: [String] = []
         var currentGroup = "default"
+        var corners: [(Int, Int, Int)] = []
+        corners.reserveCapacity(4)
 
-        func parseVector(_ parts: ArraySlice<Substring>) -> [Float] {
-            parts.compactMap { Float($0) }
+        func appendCorner(_ corner: (Int, Int, Int), to builder: GroupBuilder) {
+            let vi = corner.0
+            guard vi >= 0, vi < sourcePositions.count else { return }
+            builder.positions.append(sourcePositions[vi])
+            if corner.2 >= 0, corner.2 < sourceNormals.count {
+                builder.normals.append(sourceNormals[corner.2])
+            } else {
+                builder.normals.append(SIMD3<Float>(0, 1, 0))
+            }
+            if corner.1 >= 0, corner.1 < sourceUVs.count {
+                builder.uvs.append(sourceUVs[corner.1])
+            } else {
+                builder.uvs.append(SIMD2<Float>(0, 0))
+            }
+            builder.indices.append(UInt32(builder.positions.count - 1))
         }
 
         for rawLine in text.split(whereSeparator: \.isNewline) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
-            let parts = line.split(whereSeparator: \.isWhitespace)
-            guard let keyword = parts.first else { continue }
+            let parts = rawLine.split(whereSeparator: \.isWhitespace)
+            guard let keyword = parts.first, keyword.first != "#" else { continue }
             switch keyword {
             case "v":
-                let v = parseVector(parts.dropFirst())
-                if v.count >= 3 { sourcePositions.append(SIMD3(v[0], v[1], v[2])) }
+                if parts.count >= 4,
+                   let x = Float(parts[1]), let y = Float(parts[2]), let z = Float(parts[3]) {
+                    sourcePositions.append(SIMD3(x, y, z))
+                }
             case "vt":
-                let v = parseVector(parts.dropFirst())
-                if v.count >= 2 { sourceUVs.append(SIMD2(v[0], v[1])) }
+                if parts.count >= 3, let u = Float(parts[1]), let v = Float(parts[2]) {
+                    sourceUVs.append(SIMD2(u, v))
+                }
             case "vn":
-                let v = parseVector(parts.dropFirst())
-                if v.count >= 3 { sourceNormals.append(SIMD3(v[0], v[1], v[2])) }
+                if parts.count >= 4,
+                   let x = Float(parts[1]), let y = Float(parts[2]), let z = Float(parts[3]) {
+                    sourceNormals.append(SIMD3(x, y, z))
+                }
             case "g":
-                if let name = parts.dropFirst().first {
-                    currentGroup = String(name)
+                if parts.count > 1 {
+                    currentGroup = String(parts[1])
                 }
             case "f":
-                if builders[currentGroup] == nil {
-                    builders[currentGroup] = GroupBuilder()
+                let tokens = parts.dropFirst()
+                guard tokens.count >= 3 else { continue }
+                let builder: GroupBuilder
+                if let existing = builders[currentGroup] {
+                    builder = existing
+                } else {
+                    let new = GroupBuilder()
+                    builders[currentGroup] = new
                     order.append(currentGroup)
+                    builder = new
                 }
-                guard var builder = builders[currentGroup] else { continue }
                 // Triangulate fans defensively, though the pack ships triangles.
-                var corners: [(Int, Int, Int)] = []
-                for token in parts.dropFirst() {
+                corners.removeAll(keepingCapacity: true)
+                for token in tokens {
                     let comps = token.split(separator: "/", omittingEmptySubsequences: false)
                     let vi = Int(comps[0]).map { $0 - 1 } ?? 0
                     let ti = comps.count > 1 ? Int(comps[1]).map { $0 - 1 } : nil
                     let ni = comps.count > 2 ? Int(comps[2]).map { $0 - 1 } : nil
                     corners.append((vi, ti ?? -1, ni ?? -1))
                 }
-                guard corners.count >= 3 else { continue }
                 for i in 1..<(corners.count - 1) {
-                    for corner in [corners[0], corners[i], corners[i + 1]] {
-                        let vi = corner.0
-                        guard vi >= 0, vi < sourcePositions.count else { continue }
-                        builder.positions.append(sourcePositions[vi])
-                        if corner.2 >= 0, corner.2 < sourceNormals.count {
-                            builder.normals.append(sourceNormals[corner.2])
-                        } else {
-                            builder.normals.append(SIMD3<Float>(0, 1, 0))
-                        }
-                        if corner.1 >= 0, corner.1 < sourceUVs.count {
-                            builder.uvs.append(sourceUVs[corner.1])
-                        } else {
-                            builder.uvs.append(SIMD2<Float>(0, 0))
-                        }
-                        builder.indices.append(UInt32(builder.positions.count - 1))
-                    }
+                    appendCorner(corners[0], to: builder)
+                    appendCorner(corners[i], to: builder)
+                    appendCorner(corners[i + 1], to: builder)
                 }
-                builders[currentGroup] = builder
             default:
                 break
             }
@@ -153,12 +181,17 @@ enum PetGeometryBuilder {
         uvFloats.reserveCapacity(count * 2)
         for i in 0..<count {
             let p = group.positions[i]
-            positionFloats.append(contentsOf: [p.x, p.y, p.z])
+            positionFloats.append(p.x)
+            positionFloats.append(p.y)
+            positionFloats.append(p.z)
             let n = group.normals[i]
-            normalFloats.append(contentsOf: [n.x, n.y, n.z])
+            normalFloats.append(n.x)
+            normalFloats.append(n.y)
+            normalFloats.append(n.z)
             let uv = group.uvs[i]
             // OBJ uses a bottom-left UV origin; SceneKit samples from the top-left.
-            uvFloats.append(contentsOf: [uv.x, 1 - uv.y])
+            uvFloats.append(uv.x)
+            uvFloats.append(1 - uv.y)
         }
 
         let positionData = positionFloats.withUnsafeBufferPointer { Data(buffer: $0) }
@@ -208,7 +241,9 @@ enum PetGeometryBuilder {
         return geometry
     }
 
-    static func makeTextureMaterial() -> SCNMaterial {
+    static let textureMaterial: SCNMaterial = makeTextureMaterial()
+
+    private static func makeTextureMaterial() -> SCNMaterial {
         let material = SCNMaterial()
         if let url = PetCatalog.textureURL() {
             material.diffuse.contents = NSImage(contentsOf: url)

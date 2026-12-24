@@ -74,6 +74,10 @@ final class PetWindowController: NSObject {
     }
 
     static let baseSize = CGSize(width: 300, height: 330)
+    /// Slow animations run at reduced cadence to save battery.
+    static let activeFPS = 60
+    static let idleFPS = 30
+    static let sleepingFPS = 15
     /// Distance from the bottom of the window to the pet's feet, at medium size.
     static let footInset: CGFloat = 22.5
     /// Walking onto a screen whose floor is lower by more than this becomes a
@@ -95,6 +99,10 @@ final class PetWindowController: NSObject {
     private var effects: PetEffects!
 
     private var timer: Timer?
+    private var currentFPS = 0
+    private var isWindowVisible = true
+    private var isRendering = true
+    private var hiddenAt: Date?
     private var lastTick: CFTimeInterval = CACurrentMediaTime()
     private var clock: Double = 0
     private var lastSavedAt: CFTimeInterval = 0
@@ -154,6 +162,8 @@ final class PetWindowController: NSObject {
 
         NotificationCenter.default.addObserver(self, selector: #selector(handleScreenChange),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleOcclusionChange),
+                                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleWake),
                                                           name: NSWorkspace.didWakeNotification, object: nil)
     }
@@ -305,6 +315,19 @@ final class PetWindowController: NSObject {
 
     @objc private func handleWake() {
         lastTick = CACurrentMediaTime()
+        isWindowVisible = window.occlusionState.contains(.visible)
+        updateRenderingState()
+    }
+
+    @objc private func handleOcclusionChange(_ notification: Notification) {
+        let visible = window.occlusionState.contains(.visible)
+        guard visible != isWindowVisible else { return }
+        isWindowVisible = visible
+        updateRenderingState()
+        if visible {
+            lastTick = CACurrentMediaTime()
+            if isRendering { updateBubblePosition() }
+        }
     }
 
     // MARK: - Public actions
@@ -392,10 +415,21 @@ final class PetWindowController: NSObject {
         guard hidden != isHiddenByUser else { return }
         isHiddenByUser = hidden
         if hidden {
+            hiddenAt = Date()
+            timer?.invalidate()
+            timer = nil
+            updateRenderingState()
             window.orderOut(nil)
         } else {
-            lastTick = CACurrentMediaTime()
+            if let hiddenAt {
+                brain.applyOfflineTime(Date().timeIntervalSince(hiddenAt))
+                self.hiddenAt = nil
+            }
             window.orderFrontRegardless()
+            isWindowVisible = true
+            lastTick = CACurrentMediaTime()
+            startTimer()
+            updateRenderingState()
             say(L10n.string(.speechGreetingBack))
         }
     }
@@ -420,19 +454,55 @@ final class PetWindowController: NSObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        scnView.isPlaying = false
+        scnView.rendersContinuously = false
         saveState()
     }
 
     // MARK: - Main loop
 
+    private var desiredFrameRate: Int {
+        switch brain.activity.kind {
+        case .idle:
+            return Self.idleFPS
+        case .sleeping:
+            return Self.sleepingFPS
+        default:
+            return Self.activeFPS
+        }
+    }
+
     private func startTimer() {
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        let fps = desiredFrameRate
+        currentFPS = fps
+        scnView.preferredFramesPerSecond = fps
+        let hadTimer = timer != nil
+        timer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / Double(fps), repeats: true) { [weak self] _ in
             self?.tick()
         }
         timer.tolerance = 0.002
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        lastTick = CACurrentMediaTime()
+        if !hadTimer {
+            lastTick = CACurrentMediaTime()
+        }
+    }
+
+    private func syncFrameRate() {
+        guard desiredFrameRate != currentFPS else { return }
+        startTimer()
+    }
+
+    private func updateRenderingState() {
+        let shouldRender = !isHiddenByUser && isWindowVisible
+        guard shouldRender != isRendering else { return }
+        isRendering = shouldRender
+        scnView.isPlaying = shouldRender
+        scnView.rendersContinuously = shouldRender
+        if shouldRender {
+            scnView.preferredFramesPerSecond = currentFPS
+        }
     }
 
     private func tick() {
@@ -444,12 +514,14 @@ final class PetWindowController: NSObject {
         handle(brain.update(dt: dt))
         updateMovement(dt: dt)
         updateLook()
-        stage.update(activity: brain.activity,
-                     activityTime: brain.activityTime,
-                     time: clock,
-                     dt: dt,
-                     look: lookVector)
-        updateBubblePosition()
+        if isRendering {
+            stage.update(activity: brain.activity,
+                         activityTime: brain.activityTime,
+                         time: clock,
+                         dt: dt,
+                         look: lookVector)
+            updateBubblePosition()
+        }
 
         if now - lastSavedAt > 6 {
             saveState()
@@ -565,6 +637,7 @@ final class PetWindowController: NSObject {
                 burstSparkles()
             }
         }
+        syncFrameRate()
     }
 
     private func burstSparkles() {
