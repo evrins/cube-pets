@@ -8,11 +8,11 @@
 
 ## 快速开始
 
-从 [Releases](https://github.com/evrins/cube-pets/releases/latest) 下载最新版安装包（当前为 v1.0.0）：
+从 [Releases](https://github.com/evrins/cube-pets/releases/latest) 下载最新版安装包（当前为 v1.1.0）：
 
 ```bash
-curl -L -O https://github.com/evrins/cube-pets/releases/download/v1.0.0/CubePets-1.0.0.dmg
-open CubePets-1.0.0.dmg
+curl -L -O https://github.com/evrins/cube-pets/releases/download/v1.1.0/CubePets-1.1.0.dmg
+open CubePets-1.1.0.dmg
 ```
 
 打开 DMG 后把 `CubePets.app` 拖进「应用程序」。
