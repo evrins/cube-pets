@@ -70,6 +70,7 @@ final class PetWindowController: NSObject {
         static let windowY = "windowY"
         static let petSize = "petSize"
         static let alwaysOnTop = "alwaysOnTop"
+        static let hideInFullscreen = "hideInFullscreen"
         static let hasLaunched = "hasLaunched"
     }
 
@@ -89,7 +90,9 @@ final class PetWindowController: NSObject {
     private(set) var pet: PetInfo
     private(set) var size: PetSize
     private(set) var alwaysOnTop: Bool
+    private(set) var hideInFullscreen: Bool
     private(set) var isHiddenByUser = false
+    private var isHiddenByFullscreen = false
 
     let window: PetWindow
     private let contentView: PetContentView
@@ -103,6 +106,8 @@ final class PetWindowController: NSObject {
     private var isWindowVisible = true
     private var isRendering = true
     private var hiddenAt: Date?
+    private var hiddenByFullscreenAt: Date?
+    private var fullscreenTimer: Timer?
     private var lastTick: CFTimeInterval = CACurrentMediaTime()
     private var clock: Double = 0
     private var lastSavedAt: CFTimeInterval = 0
@@ -140,6 +145,7 @@ final class PetWindowController: NSObject {
         self.pet = selectedPet
         self.size = PetSize(rawValue: defaults.string(forKey: DefaultsKey.petSize) ?? "") ?? .medium
         self.alwaysOnTop = defaults.object(forKey: DefaultsKey.alwaysOnTop) as? Bool ?? true
+        self.hideInFullscreen = defaults.object(forKey: DefaultsKey.hideInFullscreen) as? Bool ?? true
 
         let initialSize = CGSize(width: Self.baseSize.width * size.scale,
                                  height: Self.baseSize.height * size.scale)
@@ -166,10 +172,16 @@ final class PetWindowController: NSObject {
                                                name: NSWindow.didChangeOcclusionStateNotification, object: window)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleWake),
                                                           name: NSWorkspace.didWakeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleWorkspaceChange),
+                                                          name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleWorkspaceChange),
+                                                          name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        startFullscreenMonitor()
     }
 
     deinit {
         timer?.invalidate()
+        fullscreenTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
@@ -295,6 +307,7 @@ final class PetWindowController: NSObject {
     }
 
     @objc private func handleScreenChange() {
+        refreshFullscreenState()
         guard !isDragging, brain.activity.kind != .falling, brain.activity.kind != .dragged else { return }
         let layout = currentLayout
         guard !layout.isEmpty else { return }
@@ -425,6 +438,7 @@ final class PetWindowController: NSObject {
                 brain.applyOfflineTime(Date().timeIntervalSince(hiddenAt))
                 self.hiddenAt = nil
             }
+            guard !isHiddenByFullscreen else { return }
             window.orderFrontRegardless()
             isWindowVisible = true
             lastTick = CACurrentMediaTime()
@@ -436,6 +450,83 @@ final class PetWindowController: NSObject {
 
     func toggleHidden() {
         setHidden(!isHiddenByUser)
+    }
+
+    // MARK: - Fullscreen apps
+
+    func setHideInFullscreen(_ enabled: Bool) {
+        guard enabled != hideInFullscreen else { return }
+        hideInFullscreen = enabled
+        defaults.set(enabled, forKey: DefaultsKey.hideInFullscreen)
+        refreshFullscreenState()
+    }
+
+    private func startFullscreenMonitor() {
+        let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in
+            self?.refreshFullscreenState()
+        }
+        timer.tolerance = 0.15
+        RunLoop.main.add(timer, forMode: .common)
+        fullscreenTimer = timer
+        refreshFullscreenState()
+    }
+
+    @objc private func handleWorkspaceChange() {
+        refreshFullscreenState()
+    }
+
+    private func refreshFullscreenState() {
+        let active = hideInFullscreen && Self.frontmostAppIsFullscreen()
+        setHiddenByFullscreen(active)
+    }
+
+    /// A fullscreen app has a layer-0 window that exactly covers one of the
+    /// displays. Windows that are merely zoomed stop short of the menu bar, so
+    /// comparing against the full screen frame tells them apart without
+    /// needing Accessibility permission.
+    private static func frontmostAppIsFullscreen() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return false }
+        let pid = app.processIdentifier
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return false }
+        for info in windows {
+            guard let owner = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, owner == pid,
+                  let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layer == 0,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
+            if NSScreen.screens.contains(where: {
+                abs(rect.width - $0.frame.width) <= 1 && abs(rect.height - $0.frame.height) <= 1
+            }) { return true }
+        }
+        return false
+    }
+
+    private func setHiddenByFullscreen(_ hidden: Bool) {
+        guard hidden != isHiddenByFullscreen else { return }
+        isHiddenByFullscreen = hidden
+        if hidden {
+            // While the user has already hidden the pet, `hiddenAt` owns the
+            // offline time; tracking a second timestamp would count it twice.
+            if !isHiddenByUser {
+                hiddenByFullscreenAt = Date()
+                timer?.invalidate()
+                timer = nil
+                window.orderOut(nil)
+            }
+            updateRenderingState()
+        } else {
+            if !isHiddenByUser, let hiddenByFullscreenAt {
+                brain.applyOfflineTime(Date().timeIntervalSince(hiddenByFullscreenAt))
+            }
+            hiddenByFullscreenAt = nil
+            guard !isHiddenByUser else { return }
+            window.orderFrontRegardless()
+            isWindowVisible = true
+            lastTick = CACurrentMediaTime()
+            startTimer()
+            updateRenderingState()
+        }
     }
 
     func saveState() {
@@ -495,7 +586,7 @@ final class PetWindowController: NSObject {
     }
 
     private func updateRenderingState() {
-        let shouldRender = !isHiddenByUser && isWindowVisible
+        let shouldRender = !isHiddenByUser && !isHiddenByFullscreen && isWindowVisible
         guard shouldRender != isRendering else { return }
         isRendering = shouldRender
         scnView.isPlaying = shouldRender

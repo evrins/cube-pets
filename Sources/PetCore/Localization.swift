@@ -44,6 +44,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case menuResetPosition = "menu.resetPosition"
     case menuSize = "menu.size"
     case menuAlwaysOnTop = "menu.alwaysOnTop"
+    case menuHideInFullscreen = "menu.hideInFullscreen"
     case menuHidePet = "menu.hidePet"
     case menuShowPet = "menu.showPet"
     case menuQuit = "menu.quit"
@@ -139,6 +140,7 @@ public enum L10n {
             .menuResetPosition: "回到桌面底部",
             .menuSize: "大小",
             .menuAlwaysOnTop: "始终置顶",
+            .menuHideInFullscreen: "全屏应用中隐藏",
             .menuHidePet: "隐藏宠物",
             .menuShowPet: "显示宠物",
             .menuQuit: "退出方块宠物",
@@ -193,6 +195,7 @@ public enum L10n {
             .menuResetPosition: "Back to Bottom",
             .menuSize: "Size",
             .menuAlwaysOnTop: "Always on Top",
+            .menuHideInFullscreen: "Hide in Fullscreen Apps",
             .menuHidePet: "Hide Pet",
             .menuShowPet: "Show Pet",
             .menuQuit: "Quit CubePets",

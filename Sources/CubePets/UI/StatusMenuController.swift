@@ -164,6 +164,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onTopItem.state = petController.alwaysOnTop ? .on : .off
         menu.addItem(onTopItem)
 
+        let fullscreenItem = NSMenuItem(title: L10n.string(.menuHideInFullscreen),
+                                        action: #selector(toggleHideInFullscreen), keyEquivalent: "")
+        fullscreenItem.target = self
+        fullscreenItem.image = NSImage(systemSymbolName: "rectangle.inset.filled", accessibilityDescription: nil)
+        fullscreenItem.state = petController.hideInFullscreen ? .on : .off
+        menu.addItem(fullscreenItem)
+
         let languageItem = NSMenuItem(title: L10n.string(.menuLanguage), action: nil, keyEquivalent: "")
         languageItem.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
         let languageMenu = NSMenu()
@@ -225,6 +232,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func toggleOnTop() {
         petController.setAlwaysOnTop(!petController.alwaysOnTop)
+    }
+
+    @objc private func toggleHideInFullscreen() {
+        petController.setHideInFullscreen(!petController.hideInFullscreen)
     }
 
     @objc private func changeLanguage(_ sender: NSMenuItem) {

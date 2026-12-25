@@ -33,7 +33,7 @@ swift run
 | Double-click the pet | Play with it: bouncing ball, the pet hops along, stars, mood +14, energy −7 |
 | Drag the pet | Pick it up (legs dangle), drag it to any screen, release to drop it to the bottom of that screen with a bounce |
 | Right-click the pet | Opens the same menu as the menu bar icon |
-| Menu bar icon | Status panel, pet, feed, play, put to sleep / wake up, change pet, back to bottom of screen, size (small/medium/large), always on top, hide/show, quit |
+| Menu bar icon | Status panel, pet, feed, play, put to sleep / wake up, change pet, back to bottom of screen, size (small/medium/large), always on top, hide in fullscreen apps, hide/show, quit |
 
 The pet also lives its own life:
 
