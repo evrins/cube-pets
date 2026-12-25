@@ -19,7 +19,7 @@ public struct PetStats: Codable, Equatable, Sendable {
 }
 
 public enum ActivityKind: Equatable, Sendable {
-    case idle, walking, sleeping, happy, eating, playing, dragged, falling
+    case idle, walking, sleeping, happy, eating, playing, dragged, falling, grazing
 }
 
 public enum PetActivity: Equatable, Sendable {
@@ -30,6 +30,7 @@ public enum PetActivity: Equatable, Sendable {
     case happy
     case eating
     case playing
+    case grazing
     case dragged
     case falling
 
@@ -41,6 +42,7 @@ public enum PetActivity: Equatable, Sendable {
         case .happy: return .happy
         case .eating: return .eating
         case .playing: return .playing
+        case .grazing: return .grazing
         case .dragged: return .dragged
         case .falling: return .falling
         }
@@ -71,6 +73,10 @@ public final class PetBrain {
     private var random: () -> Double
     private var hungerNagCooldown: Double = 0
     private let autoSleepDuration: Double = 26
+    /// Below this fullness the pet walks over to the grass and grazes on its own.
+    public static let autoGrazeFullnessThreshold: Double = 30
+    private let grazeDuration: Double = 4.0
+    private let grazeFullnessGain: Double = 34
 
     public init(stats: PetStats = PetStats(),
                 random: @escaping () -> Double = { Double.random(in: 0..<1) }) {
@@ -117,6 +123,10 @@ public final class PetBrain {
             if activityTime >= stateDuration {
                 events += finishCurrentActivity()
             }
+        case .grazing:
+            if activityTime >= stateDuration {
+                events += finishCurrentActivity()
+            }
         case .sleeping:
             // Even at full energy, allow a short cat nap before waking up.
             if (stats.energy >= 98 && activityTime >= 3.0) || activityTime >= autoSleepDuration {
@@ -128,15 +138,23 @@ public final class PetBrain {
         }
 
         // Exhaustion wins over any awake activity.
-        if stats.energy <= 8, [.idle, .walking, .happy, .eating, .playing].contains(activity.kind) {
+        if stats.energy <= 8, [.idle, .walking, .happy, .eating, .playing, .grazing].contains(activity.kind) {
             events += transition(to: .sleeping)
             events.append(.speak(L10n.string(.speechExhausted)))
+        }
+
+        // Strong enough to look after itself: too hungry → graze on the grass.
+        if stats.fullness < Self.autoGrazeFullnessThreshold,
+           stats.energy > 8,
+           [.idle, .walking].contains(activity.kind) {
+            events += transition(to: .grazing)
+            events.append(.speak(pick(L10n.messages(.graze))))
         }
 
         hungerNagCooldown = max(0, hungerNagCooldown - dt)
         if hungerNagCooldown == 0,
            stats.fullness < 25,
-           ![.sleeping, .eating, .dragged, .falling].contains(activity.kind) {
+           ![.sleeping, .eating, .grazing, .dragged, .falling].contains(activity.kind) {
             hungerNagCooldown = 36
             events.append(.speak(pick(L10n.messages(.hungry))))
         }
@@ -151,6 +169,11 @@ public final class PetBrain {
             stats.energy += 4.0 * dt
             stats.fullness -= 0.010 * dt
             stats.mood += 0.015 * dt
+        case .grazing:
+            // Chewing grass fills the belly over the whole grazing session.
+            stats.fullness += (grazeFullnessGain / grazeDuration) * dt
+            stats.mood += 0.02 * dt
+            stats.energy -= 0.02 * dt
         case .dragged, .falling:
             break
         default:
@@ -208,6 +231,8 @@ public final class PetBrain {
             return 2.6
         case .playing:
             return 4.2
+        case .grazing:
+            return grazeDuration
         case .sleeping:
             return autoSleepDuration
         case .dragged, .falling:
@@ -233,7 +258,7 @@ public final class PetBrain {
             activityTime = 0
             stateDuration = 1.7
             events.append(.speak(pick(L10n.messages(.pet))))
-        case .eating, .playing:
+        case .eating, .playing, .grazing:
             if random() < 0.55 {
                 events.append(.speak(pick(L10n.messages(.busy))))
             }

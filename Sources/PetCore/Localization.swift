@@ -97,7 +97,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
 
 /// Randomizable groups of pet speech lines.
 public enum MessageGroup: String, CaseIterable, Sendable {
-    case pet, feed, play, idle, hungry, tired, wake, busy, full, playTired, land
+    case pet, feed, play, idle, hungry, tired, wake, busy, full, playTired, land, graze
 }
 
 public enum L10n {
@@ -254,7 +254,8 @@ public enum L10n {
             .busy: ["嘿嘿～", "别闹啦～", "再摸一下嘛"],
             .full: ["吃不下啦，肚子圆滚滚的～", "真的吃不下了…"],
             .playTired: ["太困啦，先让我睡一会儿…", "没力气玩了，想睡觉…"],
-            .land: ["安全着陆！", "哎哟…屁股疼", "稳稳落地～"]
+            .land: ["安全着陆！", "哎哟…屁股疼", "稳稳落地～"],
+            .graze: ["有点饿了，先吃点草垫垫～", "青草也挺香的", "自己动手，丰衣足食～", "嚼嚼嚼…"]
         ],
         .en: [
             .pet: ["So cozy~", "Pet me again~", "Hehehe", "I like you the most!", "Purr purr…", "That tickles~"],
@@ -268,7 +269,8 @@ public enum L10n {
             .busy: ["Hehe~", "Stop it~", "One more pet~"],
             .full: ["Can't eat another bite, my belly's round~", "Really full…"],
             .playTired: ["Too sleepy, let me nap first…", "No energy to play, I want to sleep…"],
-            .land: ["Safe landing!", "Ouch… my bottom", "Landed cleanly~"]
+            .land: ["Safe landing!", "Ouch… my bottom", "Landed cleanly~"],
+            .graze: ["A bit hungry, let me nibble some grass~", "Grass tastes pretty good", "Helping myself to a snack~", "Munch munch…"]
         ]
     ]
 }

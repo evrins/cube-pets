@@ -91,6 +91,7 @@ enum OffscreenRenderer {
             ("walk", .walking(direction: 1), 0.8),
             ("happy", .happy, 0.15),
             ("eat", .eating, 0.9),
+            ("graze", .grazing, 0.9),
             ("play", .playing, 0.62),
             ("sleep", .sleeping, 1.5),
             ("drag", .dragged, 0.7),

@@ -13,6 +13,7 @@ final class PetScene {
     private let shadowNode = SCNNode()
     private let bowlNode = SCNNode()
     private let ballNode = SCNNode()
+    private let grassNode = SCNNode()
 
     private var groupNodes: [String: SCNNode] = [:]
     private var basePositions: [String: SCNVector3] = [:]
@@ -132,6 +133,7 @@ final class PetScene {
     private func configureProps() {
         bowlNode.isHidden = true
         ballNode.isHidden = true
+        grassNode.isHidden = true
 
         // Bowl: cylinder + dark inner surface + cream rim + little kibble cubes.
         let bowlBody = SCNCylinder(radius: 0.34, height: 0.20)
@@ -200,6 +202,32 @@ final class PetScene {
 
         ballNode.position = SCNVector3(x: 0, y: 0.185, z: 0.95)
         scene.rootNode.addChildNode(ballNode)
+
+        // Grass tuft: a little patch of blades the pet nibbles when hungry.
+        let grassColors = [
+            NSColor(srgbRed: 0.32, green: 0.68, blue: 0.30, alpha: 1),
+            NSColor(srgbRed: 0.42, green: 0.78, blue: 0.34, alpha: 1),
+            NSColor(srgbRed: 0.24, green: 0.56, blue: 0.26, alpha: 1)
+        ]
+        let blades: [(CGFloat, CGFloat, CGFloat, Int)] = [
+            (0.00, 0.00, 0.52, 0), (0.14, 0.08, 0.42, 1), (-0.13, 0.07, 0.46, 2),
+            (0.08, -0.12, 0.36, 2), (-0.10, -0.11, 0.40, 0), (0.24, -0.03, 0.31, 1),
+            (-0.24, 0.00, 0.33, 1)
+        ]
+        for (index, blade) in blades.enumerated() {
+            let box = SCNBox(width: 0.05, height: blade.2, length: 0.05, chamferRadius: 0.016)
+            box.materials = [Self.makeMaterial(grassColors[blade.3], roughness: 0.85)]
+            let bladeNode = SCNNode(geometry: box)
+            bladeNode.position = SCNVector3(x: blade.0, y: blade.2 / 2, z: blade.1)
+            bladeNode.eulerAngles = SCNVector3(
+                x: CGFloat((index % 3) - 1) * 0.16,
+                y: CGFloat(index) * 0.7,
+                z: CGFloat((index % 2 == 0 ? 1 : -1)) * 0.14
+            )
+            grassNode.addChildNode(bladeNode)
+        }
+        grassNode.position = SCNVector3(x: 0.04, y: 0, z: 1.0)
+        scene.rootNode.addChildNode(grassNode)
     }
 
     private static func makeMaterial(_ color: NSColor, roughness: Double, metalness: Double = 0) -> SCNMaterial {
@@ -452,6 +480,18 @@ final class PetScene {
             wingFlap = 0.06
             wingSpeed = 4.0
 
+        case .grazing:
+            yaw = baseYaw - 0.03
+            let munch = abs(sin(d * 6.8))
+            pitch = 0.24 + sin(d * 6.8) * 0.03
+            scaleY = 1 - munch * 0.045
+            scaleXZ = 1 + munch * 0.018
+            rootY = -0.014 - munch * 0.008
+            tailAmp = 0.20
+            tailSpeed = 4.2
+            wingFlap = 0.05
+            wingSpeed = 3.0
+
         case .playing:
             let bx = sin(d * 2.9) * 0.82
             let hopPhase = d * 5.8 + 0.35
@@ -504,7 +544,7 @@ final class PetScene {
 
         // Tilt the camera up slightly while eating or playing so the bowl and
         // ball stay fully inside the transparent window.
-        let wantsFocus = activity.kind == .eating || activity.kind == .playing
+        let wantsFocus = activity.kind == .eating || activity.kind == .playing || activity.kind == .grazing
         let targetLookY = wantsFocus ? focusLookY : restingLookY
         let lookBlend: CGFloat = dt > 0 ? CGFloat(1 - exp(-dt * 6)) : 1
         currentLookY += (targetLookY - currentLookY) * lookBlend
@@ -547,6 +587,10 @@ final class PetScene {
         if activity.kind == .eating {
             pupilDX = 0.0
             pupilDY = -0.038
+        }
+        if activity.kind == .grazing {
+            pupilDX = 0.0
+            pupilDY = -0.042
         }
         if let left = groupNodes["pupil-left"], let base = basePositions["pupil-left"] {
             left.position = SCNVector3(x: base.x + pupilDX, y: base.y + pupilDY, z: base.z)
@@ -617,6 +661,17 @@ final class PetScene {
             bowlNode.eulerAngles.y = CGFloat(sin(t * 5.0)) * 0.10
         } else {
             bowlNode.isHidden = true
+        }
+
+        if kind == .grazing {
+            grassNode.isHidden = false
+            let appear = min(1, t / 0.22)
+            let pop = easeOutBack(appear)
+            grassNode.scale = SCNVector3(x: pop, y: pop, z: pop)
+            grassNode.position = SCNVector3(x: 0.04, y: 0, z: 1.0)
+            grassNode.eulerAngles.y = CGFloat(sin(t * 6.8)) * 0.06
+        } else {
+            grassNode.isHidden = true
         }
 
         if kind == .playing {

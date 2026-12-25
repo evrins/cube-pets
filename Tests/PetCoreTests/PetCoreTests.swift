@@ -41,6 +41,33 @@ final class PetCoreTests: XCTestCase {
         XCTAssertEqual(brain.activity.kind, .idle)
     }
 
+    func testHungryPetGrazesAutomaticallyAndRecoversFullness() {
+        let brain = makeBrain(stats: PetStats(mood: 70, fullness: 22, energy: 80))
+        let events = brain.update(dt: 0.1)
+        XCTAssertEqual(brain.activity.kind, .grazing)
+        XCTAssertTrue(events.contains(.entered(.grazing)))
+
+        let fullnessBefore = brain.stats.fullness
+        _ = brain.update(dt: 3.0)
+        XCTAssertEqual(brain.activity.kind, .grazing)
+        XCTAssertGreaterThan(brain.stats.fullness, fullnessBefore + 20)
+
+        _ = brain.update(dt: 1.1)
+        XCTAssertNotEqual(brain.activity.kind, .grazing)
+        XCTAssertGreaterThan(brain.stats.fullness, PetBrain.autoGrazeFullnessThreshold)
+    }
+
+    func testPetDoesNotGrazeWhenFullOrAsleep() {
+        let full = makeBrain(stats: PetStats(mood: 70, fullness: 80, energy: 80))
+        _ = full.update(dt: 0.1)
+        XCTAssertNotEqual(full.activity.kind, .grazing)
+
+        let sleepy = makeBrain(stats: PetStats(mood: 70, fullness: 5, energy: 80))
+        _ = sleepy.toggleSleep()
+        _ = sleepy.update(dt: 0.1)
+        XCTAssertEqual(sleepy.activity.kind, .sleeping)
+    }
+
     func testFeedingWhenFullDoesNotChangeActivity() {
         let brain = makeBrain(stats: PetStats(mood: 50, fullness: 99, energy: 80))
         let events = brain.feed()
