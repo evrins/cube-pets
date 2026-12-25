@@ -8,11 +8,11 @@ A 3D blocky pet that lives on your macOS desktop. Uses all 45 models from **Kenn
 
 ## Quick Start
 
-Download the latest installer from [Releases](https://github.com/evrins/cube-pets/releases/latest) (currently v1.1.0):
+Download the latest installer from [Releases](https://github.com/evrins/cube-pets/releases/latest) (currently v1.2.0):
 
 ```bash
-curl -L -O https://github.com/evrins/cube-pets/releases/download/v1.1.0/CubePets-1.1.0.dmg
-open CubePets-1.1.0.dmg
+curl -L -O https://github.com/evrins/cube-pets/releases/download/v1.2.0/CubePets-1.2.0.dmg
+open CubePets-1.2.0.dmg
 ```
 
 Open the DMG and drag `CubePets.app` into Applications.
